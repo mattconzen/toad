@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+from dataclasses import dataclass
 from itertools import starmap
 from typing import Iterable, Literal
 
@@ -16,13 +17,14 @@ from textual import highlight
 from textual import events
 
 from textual.css.styles import RulesMap
+from textual.message import Message
 from textual.selection import Selection
 from textual.strip import Strip
 from textual.style import Style
 from textual.reactive import reactive, var
 from textual.visual import Visual, RenderOptions
 from textual.widget import Widget
-from textual.widgets import Static
+from textual.widgets import Static, TextArea
 from textual import containers
 
 from toad._loop import loop_last
@@ -203,11 +205,24 @@ def fill_lists[T](list_a: list[T], list_b: list[T], fill_value: T) -> None:
 class DiffView(containers.VerticalGroup):
     """A formatted diff in unified or split format."""
 
+    @dataclass
+    class Edited(Message):
+        """Posted when the user edits the diff content."""
+
+        diff_view: DiffView
+        path: str
+        new_text: str
+
+        @property
+        def control(self) -> DiffView:
+            return self.diff_view
+
     code_before: reactive[str] = reactive("")
     code_after: reactive[str] = reactive("")
     path1: reactive[str] = reactive("")
     path2: reactive[str] = reactive("")
     split: reactive[bool] = reactive(True, recompose=True)
+    editing: reactive[bool] = reactive(False, recompose=True)
     annotations: var[bool] = var(False, toggle_class="-with-annotations")
     auto_split: var[bool] = var(False)
 
@@ -215,17 +230,17 @@ class DiffView(containers.VerticalGroup):
     DiffView {
         width: 1fr;
         height: auto;
-        
+
         .diff-group {
             height: auto;
-            background: $foreground 4%;            
-        }                
+            background: $foreground 4%;
+        }
 
         .annotations { width: 1; }
         &.-with-annotations {
             .annotations { width: auto; }
         }
-        .title {            
+        .title {
             border-bottom: dashed $foreground 20%;
         }
         .ellipsis {
@@ -235,7 +250,27 @@ class DiffView(containers.VerticalGroup):
             text-style:bold;
             offset-x: -1;
         }
-        
+        .diff-edit-bar {
+            height: auto;
+            dock: bottom;
+            layout: horizontal;
+            background: $foreground 8%;
+            padding: 0 1;
+        }
+        .diff-edit-bar Static {
+            width: auto;
+            margin: 0 1 0 0;
+        }
+        .diff-editor {
+            height: auto;
+            max-height: 30;
+            min-height: 5;
+            border: tall $primary 50%;
+            &:focus {
+                border: tall $primary;
+            }
+        }
+
     }
     """
 
@@ -416,10 +451,22 @@ class DiffView(containers.VerticalGroup):
         """Compose either split or unified view."""
 
         yield Static(self.get_title(), classes="title")
-        if self.split:
+        if self.editing:
+            yield from self.compose_editor()
+        elif self.split:
             yield from self.compose_split()
         else:
             yield from self.compose_unified()
+
+    def compose_editor(self) -> ComposeResult:
+        """Compose the editor view for modifying the 'after' content."""
+        yield TextArea(self.code_after, classes="diff-editor", id="diff-text-editor")
+        with containers.HorizontalGroup(classes="diff-edit-bar"):
+            yield Static(
+                Content.from_markup(
+                    "[$text-success bold]ctrl+s[/] Save  [$text-error bold]escape[/] Cancel"
+                )
+            )
 
     def _check_auto_split(self, width: int):
         if self.auto_split:
@@ -441,6 +488,39 @@ class DiffView(containers.VerticalGroup):
 
     async def on_mount(self) -> None:
         self._check_auto_split(self.size.width)
+
+    def action_edit(self) -> None:
+        """Enter edit mode."""
+        self.editing = True
+
+    def action_save_edit(self) -> None:
+        """Save the edited content and exit edit mode."""
+        try:
+            editor = self.query_one("#diff-text-editor", TextArea)
+        except Exception:
+            return
+        new_text = editor.text
+        if new_text != self.code_after:
+            self.code_after = new_text
+            self._grouped_opcodes = None
+            self._highlighted_code_lines = None
+            self.post_message(self.Edited(self, self.path2, new_text))
+        self.editing = False
+
+    def action_cancel_edit(self) -> None:
+        """Cancel editing and return to diff view."""
+        self.editing = False
+
+    async def on_key(self, event: events.Key) -> None:
+        if self.editing:
+            if event.key == "ctrl+s":
+                event.stop()
+                event.prevent_default()
+                self.action_save_edit()
+            elif event.key == "escape":
+                event.stop()
+                event.prevent_default()
+                self.action_cancel_edit()
 
     def compose_unified(self) -> ComposeResult:
         lines_a, lines_b = self.highlighted_code_lines
@@ -744,6 +824,7 @@ def loop_first_last(values: Iterable[ValueType]) -> Iterable[tuple[bool, bool, V
         BINDINGS = [
             ("space", "split", "Toggle split"),
             ("a", "toggle_annotations", "Toggle annotations"),
+            ("e", "edit", "Edit diff"),
         ]
 
         def compose(self) -> ComposeResult:
@@ -757,6 +838,12 @@ def loop_first_last(values: Iterable[ValueType]) -> Iterable[tuple[bool, bool, V
             self.query_one(DiffView).annotations = not self.query_one(
                 DiffView
             ).annotations
+
+        def action_edit(self) -> None:
+            self.query_one(DiffView).editing = not self.query_one(DiffView).editing
+
+        def on_diff_view_edited(self, event: DiffView.Edited) -> None:
+            self.notify(f"Saved edits to {event.path}")
 
     app = DiffApp()
     app.run()
