@@ -308,6 +308,25 @@ SCHEMA: list[SchemaDict] = [
         ],
     },
     {
+        "key": "keys",
+        "title": "Keyboard shortcut settings",
+        "help": "Customize keyboard shortcuts.",
+        "type": "object",
+        "fields": [
+            {
+                "key": "leader",
+                "title": "Leader modifier key",
+                "help": "The modifier key used for keyboard shortcuts (e.g. ctrl+s, alt+s).\nTakes effect immediately.",
+                "type": "choices",
+                "default": "ctrl",
+                "choices": [
+                    ("Ctrl", "ctrl"),
+                    ("Alt", "alt"),
+                ],
+            }
+        ],
+    },
+    {
         "key": "diff",
         "title": "Diff view settings",
         "help": "Customize how diffs are displayed.",

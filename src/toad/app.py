@@ -310,6 +310,8 @@ class ToadApp(App, inherit_bindings=False):
         self.project_dir = Path(project_dir or "./").expanduser().resolve()
         self.start_time = monotonic()
         """Time app was started."""
+        self._leader_key: str = "ctrl"
+        """Cached leader modifier key (ctrl or alt)."""
 
     @property
     def config_path(self) -> Path:
@@ -617,8 +619,44 @@ class ToadApp(App, inherit_bindings=False):
             self.set_class(bool(value), "-hide-sidebar")
         elif key == "ui.sessions-bar":
             self.update_show_sessions()
+        elif key == "keys.leader":
+            if isinstance(value, str) and value in ("ctrl", "alt"):
+                self._leader_key = value
 
         self.settings_changed_signal.publish((key, value))
+
+    @property
+    def leader_key(self) -> str:
+        """The current leader modifier key (ctrl or alt)."""
+        return self._leader_key
+
+    def _remap_key(self, key: str) -> str:
+        """Remap a key event based on the leader setting.
+
+        When leader is "alt", translates alt+X keys to ctrl+X so that
+        existing ctrl+ bindings are triggered by the alt modifier instead.
+
+        Args:
+            key: The original key string (e.g. "alt+s").
+
+        Returns:
+            The remapped key string (e.g. "ctrl+s"), or the original if no remap applies.
+        """
+        leader = self._leader_key
+        if leader == "ctrl":
+            return key
+        if key.startswith(f"{leader}+"):
+            return "ctrl+" + key[len(leader) + 1 :]
+        return key
+
+    async def _on_key(self, event: events.Key) -> None:
+        remapped = self._remap_key(event.key)
+        if remapped != event.key:
+            event.key = remapped
+            event.aliases = [
+                self._remap_key(alias) for alias in event.aliases
+            ]
+        await super()._on_key(event)
 
     async def on_load(self) -> None:
         db = await self.get_db()
@@ -635,6 +673,7 @@ class ToadApp(App, inherit_bindings=False):
         self.ansi_theme_dark = DRACULA_TERMINAL_THEME
         self._settings = settings
         self.settings.set_all()
+        self._leader_key = self.settings.get("keys.leader", str)
 
     async def new_session_screen(
         self, get_screen: Callable[[], Screen]

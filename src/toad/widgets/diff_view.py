@@ -460,11 +460,16 @@ class DiffView(containers.VerticalGroup):
 
     def compose_editor(self) -> ComposeResult:
         """Compose the editor view for modifying the 'after' content."""
+        from toad.app import ToadApp
+
+        leader = "ctrl"
+        if isinstance(self.app, ToadApp):
+            leader = self.app.leader_key
         yield TextArea(self.code_after, classes="diff-editor", id="diff-text-editor")
         with containers.HorizontalGroup(classes="diff-edit-bar"):
             yield Static(
                 Content.from_markup(
-                    "[$text-success bold]ctrl+s[/] Save  [$text-error bold]escape[/] Cancel"
+                    f"[$text-success bold]{leader}+s[/] Save  [$text-error bold]escape[/] Cancel"
                 )
             )
 
