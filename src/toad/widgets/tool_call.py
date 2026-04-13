@@ -90,12 +90,26 @@ class ToolCall(containers.VerticalGroup):
             yield MenuItem("Collapse", "block.collapse", "x")
         else:
             yield MenuItem("Expand", "block.expand", "x")
+        from toad.widgets.diff_view import DiffView
+
+        if self.query(DiffView):
+            yield MenuItem("[u]E[/u]dit diff", "block.edit_diff", "e")
 
     def action_collapse(self) -> None:
         self.expanded = False
 
     def action_expand(self) -> None:
         self.expanded = True
+
+    def action_edit_diff(self) -> None:
+        """Toggle edit mode on the first diff view in this tool call."""
+        from toad.widgets.diff_view import DiffView
+
+        diff_views = self.query(DiffView)
+        if diff_views:
+            diff_view = diff_views.first()
+            self.expanded = True
+            diff_view.editing = not diff_view.editing
 
     def get_block_content(self, destination: str) -> str | None:
         return None

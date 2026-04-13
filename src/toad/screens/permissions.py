@@ -18,6 +18,7 @@ from textual.widgets import OptionList, Footer, Static, Select
 from textual.widgets.option_list import Option
 
 from toad.app import ToadApp
+from toad import messages
 
 SOURCE1 = '''\
 def loop_first(values: Iterable[T]) -> Iterable[tuple[bool, T]]:
@@ -118,9 +119,17 @@ class PermissionsScreen(Screen[Answer]):
     NAVIGATION_GROUP = Binding.Group("Navigation", compact=True)
     ALLOW_GROUP = Binding.Group("Allow once/always", compact=True)
     REJECT_GROUP = Binding.Group("Reject once/always", compact=True)
+    EDIT_GROUP = Binding.Group("Edit", compact=True)
     BINDINGS = [
         Binding("j", "next", "Next", group=NAVIGATION_GROUP),
         Binding("k", "previous", "Previous", group=NAVIGATION_GROUP),
+        Binding(
+            "e",
+            "edit_diff",
+            "Edit",
+            group=EDIT_GROUP,
+            priority=True,
+        ),
         Binding(
             "tab",
             "app.focus_next",
@@ -306,6 +315,33 @@ class PermissionsScreen(Screen[Answer]):
         for diff_view in self.query(DiffView):
             diff_view.auto_split = diff_type == "auto"
             diff_view.split = diff_type == "split"
+
+    def action_edit_diff(self) -> None:
+        """Enter edit mode on the currently highlighted diff."""
+        highlighted = self.navigator.highlighted
+        if highlighted is None:
+            return
+        option = self.navigator.get_option_at_index(highlighted)
+        if option.id is None:
+            return
+        try:
+            diff_view = self.tool_container.query_one(f"#{option.id}", DiffView)
+        except Exception:
+            return
+        diff_view.editing = True
+
+    @on(DiffView.Edited)
+    def on_diff_view_edited(self, event: DiffView.Edited) -> None:
+        """Handle edited diff content."""
+        event.stop()
+        app = self.app
+        if isinstance(app, ToadApp):
+            app.post_message(
+                messages.Flash(
+                    f"Diff edited: {event.path}",
+                    "success",
+                )
+            )
 
     def action_next(self) -> None:
         self.navigator.action_cursor_down()
